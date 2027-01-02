@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in an OstroJS package.
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill in the details below so we can reproduce and fix it quickly.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+      placeholder: Describe the unexpected behavior...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal steps or code snippet to reproduce the issue.
+      placeholder: |
+        1. Run `ostro new demo ts`
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+  - type: input
+    id: package_version
+    attributes:
+      label: Package & Node.js Version
+      placeholder: "e.g. @ostro/framework@2.1.0, Node v22.12.0, macOS/Linux"
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Project Language
+      options:
+        - TypeScript
+        - JavaScript
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error Logs / Stack Trace
+      render: shell

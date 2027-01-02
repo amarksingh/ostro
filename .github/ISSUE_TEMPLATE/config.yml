@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Improve or Report Documentation Issues
+    url: https://github.com/ostrojs/docs/issues/new/choose
+    about: Open documentation issues and Markdown PRs directly in ostrojs/docs (live preview URL on every PR).
+  - name: Ask a Question / Start a Discussion
+    url: https://github.com/ostrojs/ostro/discussions
+    about: Get help, ask usage questions, or discuss new ideas with the OstroJS community.
+  - name: Report a Security Vulnerability
+    url: https://github.com/ostrojs/.github/blob/main/SECURITY.md
+    about: Please report security issues privately rather than opening a public issue.

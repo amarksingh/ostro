@@ -1,0 +1,271 @@
+name: Team Onboarding Automation
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+jobs:
+  verify-eligibility:
+    name: Verify Team Onboarding Eligibility
+    if: >-
+      github.event_name == 'issues' &&
+      contains(github.event.issue.labels.*.name, 'team-request') &&
+      github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Check applicant contributions across org:ostrojs
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const issue = context.payload.issue;
+            const applicant = issue.user.login;
+            const body = issue.body || '';
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            // Parse requested team from issue form body
+            let teamSlug = 'contributors';
+            if (body.includes('@ostrojs/maintainers')) {
+              teamSlug = 'maintainers';
+            } else if (body.includes('@ostrojs/triage')) {
+              teamSlug = 'triage';
+            } else if (body.includes('@ostrojs/rfcs')) {
+              teamSlug = 'rfcs';
+            }
+
+            // Extract preferred repositories (strictly sanitized)
+            let preferredRepos = [];
+            const pkgMatch = body.match(/### Preferred 1[–-]2 OstroJS repositories[^\n]*\n+([^\n#]+)/i);
+            if (pkgMatch && pkgMatch[1] && !/_No response_/i.test(pkgMatch[1])) {
+              preferredRepos = pkgMatch[1]
+                .split(/[\s,]+/)
+                .map(s => s.replace(/^ostrojs\//i, '').replace(/[`'"]/g, '').trim())
+                .filter(s => /^[a-z0-9._-]+$/i.test(s))
+                .slice(0, 2);
+            }
+
+            // Query org-wide merged PRs by applicant
+            const mergedRes = await github.rest.search.issuesAndPullRequests({
+              q: `org:${owner} is:pr is:merged author:${applicant}`,
+              per_page: 50,
+            });
+            const mergedCount = mergedRes.data.total_count;
+            const touchedRepos = [...new Set(
+              mergedRes.data.items.map(item => (item.repository_url || '').split('/').pop()).filter(Boolean)
+            )].sort();
+
+            // Query org-wide PR reviews by applicant (excluding self-authored PRs)
+            const reviewRes = await github.rest.search.issuesAndPullRequests({
+              q: `org:${owner} is:pr reviewed-by:${applicant} -author:${applicant}`,
+              per_page: 50,
+            });
+            const reviewCount = reviewRes.data.total_count;
+
+            // Determine eligibility per GOVERNANCE.md / REVIEWER_GUIDE.md
+            const rules = {
+              contributors: {
+                label: '@ostrojs/contributors (Read)',
+                eligible: mergedCount >= 1,
+                requirement: '1+ merged PR in any `ostrojs/*` repo',
+                repoPerm: null,
+              },
+              triage: {
+                label: '@ostrojs/triage (Shadow Reviewer — Triage role, zero settings control)',
+                eligible: mergedCount >= 3,
+                requirement: '3+ merged PRs in `ostrojs/*`',
+                repoPerm: 'triage',
+              },
+              maintainers: {
+                label: '@ostrojs/maintainers (Scoped Package Maintainer — Write on `dev` only, zero settings control)',
+                eligible: mergedCount >= 3 && reviewCount >= 5,
+                requirement: '3+ merged PRs and 5+ calibrated shadow PR reviews',
+                repoPerm: 'push',
+              },
+              rfcs: {
+                label: '@ostrojs/rfcs (Architecture & RFC Participant — Read)',
+                eligible: mergedCount >= 1,
+                requirement: '1+ merged PR or active RFC/architecture participation (Owner discretion)',
+                repoPerm: null,
+              },
+            };
+
+            const rule = rules[teamSlug];
+            const statusLabel = rule.eligible ? 'eligible' : 'needs-more-activity';
+            const teamLabel = `team:${teamSlug}`;
+
+            // Ensure labels exist before adding
+            const labelDefs = {
+              'eligible': { color: '2ea44f', description: 'Applicant meets automated team eligibility criteria' },
+              'needs-more-activity': { color: 'd93f0b', description: 'Applicant needs additional PRs or shadow reviews first' },
+              'team:contributors': { color: '0e8a16', description: 'Request to join @ostrojs/contributors' },
+              'team:triage': { color: '1d76db', description: 'Request to join @ostrojs/triage (Shadow Reviewer)' },
+              'team:maintainers': { color: '5319e7', description: 'Request to join @ostrojs/maintainers (Scoped Write on dev)' },
+              'team:rfcs': { color: 'fbca04', description: 'Request to join @ostrojs/rfcs' },
+            };
+            for (const name of [statusLabel, teamLabel]) {
+              try {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name,
+                  color: labelDefs[name].color,
+                  description: labelDefs[name].description,
+                });
+              } catch (_) {
+                // Label already exists
+              }
+            }
+
+            await github.rest.issues.addLabels({
+              owner,
+              repo,
+              issue_number: issue.number,
+              labels: [statusLabel, teamLabel],
+            });
+
+            const reposSummary = touchedRepos.length ? touchedRepos.map(r => `\`${r}\``).join(', ') : '_None yet_';
+            const preferredSummary = preferredRepos.length ? preferredRepos.map(r => `\`${r}\``).join(', ') : '_Not specified_';
+
+            const lines = [
+              `👋 Thank you for applying to join **${rule.label}**, @${applicant}!`,
+              '',
+              '### 🤖 Automated Contribution Check (`org:ostrojs`)',
+              '',
+              '| Metric | Verified Count | Requirement |',
+              '| :--- | :---: | :--- |',
+              `| **Merged PRs** | **${mergedCount}** | ${rule.requirement} |`,
+              `| **PR Reviews Submitted** | **${reviewCount}** | Shadow review track |`,
+              `| **Repositories Contributed To** | ${reposSummary} | — |`,
+              `| **Preferred Review Package(s)** | ${preferredSummary} | 1–2 scoped repos |`,
+              '',
+            ];
+
+            if (rule.eligible) {
+              lines.push(`✅ **Eligibility Status:** Meets criteria for **\`@ostrojs/${teamSlug}\`**! Waiting for Organization Owner (@amarksingh) review and approval.`);
+              lines.push('');
+              lines.push('<details>');
+              lines.push('<summary>🔒 Owner Approval Commands (for @amarksingh)</summary>');
+              lines.push('');
+              lines.push('```bash');
+              lines.push(`# 1. Invite @${applicant} to @ostrojs/${teamSlug}`);
+              lines.push(`gh api -X PUT orgs/${owner}/teams/${teamSlug}/memberships/${applicant} -f role=member`);
+              if (rule.repoPerm && preferredRepos.length > 0) {
+                lines.push('');
+                lines.push(`# 2. Scope team access (${rule.repoPerm} — zero repo Settings control)`);
+                for (const targetRepo of preferredRepos) {
+                  lines.push(`gh api -X PUT orgs/${owner}/teams/${teamSlug}/repos/${owner}/${targetRepo} -f permission=${rule.repoPerm}`);
+                }
+              }
+              lines.push('```');
+              lines.push('</details>');
+            } else {
+              lines.push(`⏳ **Eligibility Status:** Not quite at the threshold for **\`@ostrojs/${teamSlug}\`** yet — we'd love to onboard you as soon as you hit **${rule.requirement}**!`);
+              lines.push('');
+              lines.push('**How to get there quickly:**');
+              lines.push('- Browse open [`good first issue`](https://github.com/search?q=org%3Aostrojs+label%3A%22good+first+issue%22+is%3Aopen+no%3Aassignee+-label%3Aclaimed&type=issues) and [`help wanted`](https://github.com/search?q=org%3Aostrojs+label%3A%22help+wanted%22+is%3Aopen&type=issues) tickets.');
+              lines.push('- Leave helpful informal reviews on open PRs following our [Reviewer Guide](https://github.com/ostrojs/.github/blob/main/REVIEWER_GUIDE.md) and [Architecture Standards](https://github.com/ostrojs/.github/blob/main/ARCHITECTURE.md).');
+              lines.push('- Once ready (or if `@amarksingh` approves an exception), we will welcome you right onto the team!');
+            }
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: issue.number,
+              body: lines.join('\n'),
+            });
+
+  owner-chatops-approve:
+    name: Owner ChatOps Team Invite (/approve-team)
+    if: >-
+      github.event_name == 'issue_comment' &&
+      !github.event.issue.pull_request &&
+      contains(github.event.issue.labels.*.name, 'team-request') &&
+      github.event.comment.user.login == 'amarksingh' &&
+      startsWith(github.event.comment.body, '/approve-team')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Process Owner /approve-team command
+        env:
+          ORG_TEAM_ADMIN_TOKEN: ${{ secrets.ORG_TEAM_ADMIN_TOKEN }}
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issue = context.payload.issue;
+            const applicant = issue.user.login;
+            const commentBody = (context.payload.comment.body || '').trim();
+            const parts = commentBody.split(/\s+/);
+            const allowedTeams = new Set(['contributors', 'triage', 'maintainers', 'rfcs']);
+            const teamSlug = (parts[1] || '').toLowerCase();
+
+            if (!allowedTeams.has(teamSlug)) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: '⚠️ Usage: `/approve-team <contributors|triage|maintainers|rfcs> [repo1] [repo2]`',
+              });
+              return;
+            }
+
+            const orgToken = process.env.ORG_TEAM_ADMIN_TOKEN;
+            if (!orgToken) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: [
+                  `ℹ️ \`ORG_TEAM_ADMIN_TOKEN\` secret is not configured yet, so automatic org team invites are paused.`,
+                  `Run this command locally to complete the invite for **@${applicant}**:`,
+                  '```bash',
+                  `gh api -X PUT orgs/${owner}/teams/${teamSlug}/memberships/${applicant} -f role=member`,
+                  '```',
+                ].join('\n'),
+              });
+              return;
+            }
+
+            const octokitOrg = github.getOctokit(orgToken);
+            await octokitOrg.rest.teams.addOrUpdateMembershipForUserInOrg({
+              org: owner,
+              team_slug: teamSlug,
+              username: applicant,
+              role: 'member',
+            });
+
+            const targetRepos = parts.slice(2, 4).filter(r => /^[a-z0-9._-]+$/i.test(r));
+            const permMap = { triage: 'triage', maintainers: 'push' };
+            if (permMap[teamSlug] && targetRepos.length > 0) {
+              for (const targetRepo of targetRepos) {
+                await octokitOrg.rest.teams.addOrUpdateRepoPermissionsInOrg({
+                  org: owner,
+                  team_slug: teamSlug,
+                  owner,
+                  repo: targetRepo,
+                  permission: permMap[teamSlug],
+                });
+              }
+            }
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: issue.number,
+              body: `🎉 Welcome to **\`@ostrojs/${teamSlug}\`**, @${applicant}! Your GitHub organization team invitation has been sent${targetRepos.length ? ` (scoped to ${targetRepos.map(r => `\`${r}\``).join(', ')})` : ''}.`,
+            });
+            await github.rest.issues.update({
+              owner,
+              repo,
+              issue_number: issue.number,
+              state: 'closed',
+              state_reason: 'completed',
+            });

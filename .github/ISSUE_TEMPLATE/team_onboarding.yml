@@ -1,0 +1,62 @@
+name: "🤝 Join an OstroJS Team (Contributor / Reviewer / Maintainer / RFCs)"
+description: "Apply to join @ostrojs/contributors, @ostrojs/triage (Shadow Reviewer), @ostrojs/maintainers (Scoped Dev Merge), or @ostrojs/rfcs."
+title: "[Team Request] Join @ostrojs/"
+labels: ["team-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for wanting to help build and review **OstroJS**! 🚀
+        An automated bot will verify your merged PRs & reviews across `github.com/ostrojs` right after you submit this form, and `@amarksingh` (Organization Owner) will review and send your invite.
+
+        **Permissions guarantee:** All team roles follow least-privilege (`Read`, `Triage`, or scoped `Write` on `dev` only). Repository settings, secrets, `master`/`2.x` releases, and npm publishing remain strictly Owner-controlled.
+
+  - type: dropdown
+    id: team
+    attributes:
+      label: Which OstroJS team are you applying for?
+      description: Select the role matching your current contributions (see GOVERNANCE.md).
+      options:
+        - "@ostrojs/contributors — Org Member (Read · 1+ merged PR)"
+        - "@ostrojs/triage — Shadow Code Reviewer (Triage · 3+ merged PRs)"
+        - "@ostrojs/maintainers — Scoped Package Maintainer (Write on dev only · 5+ calibrated shadow reviews)"
+        - "@ostrojs/rfcs — Architecture & RFC Participant (Read · active contributor/architect)"
+    validations:
+      required: true
+
+  - type: input
+    id: packages
+    attributes:
+      label: Preferred 1–2 OstroJS repositories (for Reviewers / Maintainers)
+      description: Comma-separated repo names you know best (e.g., `validation, support` or `installer` or `docs`). Leave blank if applying for `@ostrojs/contributors` only.
+      placeholder: "e.g. validation, installer"
+    validations:
+      required: false
+
+  - type: textarea
+    id: links
+    attributes:
+      label: Links to your merged PRs, shadow reviews, or RFC discussions
+      description: Share links to your relevant work across `github.com/ostrojs` (the bot will also automatically tally your merged PRs and PR reviews).
+      placeholder: |
+        - https://github.com/ostrojs/.../pull/...
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Short introduction (optional)
+      description: Tell us what areas of OstroJS you enjoy working on (TypeScript core, ORM, CLI, docs, testing, etc.).
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: agreement
+    attributes:
+      label: Standards & Code of Conduct Agreement
+      options:
+        - label: I have read and agree to follow the OstroJS [Architecture & Design Standards](https://github.com/ostrojs/.github/blob/main/ARCHITECTURE.md).
+          required: true
+        - label: I have read and agree to follow the [Human Code Reviewer Guide](https://github.com/ostrojs/.github/blob/main/REVIEWER_GUIDE.md) and [Code of Conduct](https://github.com/ostrojs/.github/blob/main/CODE_OF_CONDUCT.md).
+          required: true
